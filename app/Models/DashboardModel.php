@@ -471,6 +471,9 @@ class DashboardModel extends Model
     public function getRecentActivity($limit = 5)
     {
         try {
+            // Ensure limit is an integer (prevents SQL errors when binding to LIMIT)
+            $limit = (int) $limit;
+
             $query = "
                 SELECT 
                     CONCAT(u.first_name, ' ', u.last_name) as user_name,
@@ -478,16 +481,27 @@ class DashboardModel extends Model
                     r.start_time,
                     r.end_time,
                     r.created_at as booking_date,
-                    ps.name as parking_area,
-                    r.status as booking_status
+                    psec.section_name as parking_area,
+                    r.booking_status as booking_status,
+                    ps.spot_number as spot_number
                 FROM reservations r
                 LEFT JOIN users u ON r.user_id = u.user_id
-                LEFT JOIN parking_section ps ON r.section_id = ps.id
+                LEFT JOIN parking_spot ps ON r.parking_spots_id = ps.parking_spot_id
+                LEFT JOIN parking_section psec ON ps.parking_section_id = psec.parking_section_id
                 ORDER BY r.created_at DESC
-                LIMIT ?
+                LIMIT " . $limit . "
             ";
-            
-            return $this->db->query($query, [$limit])->getResultArray();
+
+            $result = $this->db->query($query);
+
+            // If the query failed, log the DB error and return an empty array
+            if ($result === false) {
+                $err = $this->db->error();
+                log_message('error', 'DashboardModel::getRecentActivity - Query failed: ' . ($err['message'] ?? json_encode($err)));
+                return [];
+            }
+
+            return $result->getResultArray();
         } catch (\Exception $e) {
             log_message('error', 'DashboardModel::getRecentActivity - ' . $e->getMessage());
             return [];
@@ -502,20 +516,26 @@ class DashboardModel extends Model
         try {
             $query = "
                 SELECT 
-                    v.vehicle_type,
+                    COALESCE(LOWER(v.vehicle_type), 'unknown') as vehicle_type,
                     COUNT(DISTINCT r.user_id) as unique_users,
                     COUNT(r.reservation_id) as active_bookings,
                     AVG(TIMESTAMPDIFF(HOUR, r.start_time, COALESCE(r.end_time, NOW()))) as avg_duration_hours
                 FROM reservations r
-                LEFT JOIN users u ON r.user_id = u.user_id
-                LEFT JOIN vehicle_types v ON u.vehicle_type_id = v.id
+                LEFT JOIN vehicles v ON r.vehicle_id = v.vehicle_id
                 WHERE r.start_time IS NOT NULL 
                 AND (r.end_time IS NULL OR r.end_time > NOW() - INTERVAL 24 HOUR)
-                GROUP BY v.vehicle_type
+                GROUP BY vehicle_type
                 ORDER BY active_bookings DESC
             ";
-            
-            return $this->db->query($query)->getResultArray();
+
+            $result = $this->db->query($query);
+            if ($result === false) {
+                $err = $this->db->error();
+                log_message('error', 'DashboardModel::getActiveVehiclesBreakdown - Query failed: ' . ($err['message'] ?? json_encode($err)));
+                return [];
+            }
+
+            return $result->getResultArray();
         } catch (\Exception $e) {
             log_message('error', 'DashboardModel::getActiveVehiclesBreakdown - ' . $e->getMessage());
             return [];

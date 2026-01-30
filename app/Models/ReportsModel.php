@@ -304,10 +304,11 @@ class ReportsModel extends Model
             $startOfMonth = date('Y-m-01 00:00:00');
             $endOfMonth = date('Y-m-t 23:59:59');
             
+            // Subscriptions use `purchase_date` for when they were created/purchased
             $activeThisMonth = $this->db->table('subscriptions')
                 ->where('status', 'active')
-                ->where('created_at >=', $startOfMonth)
-                ->where('created_at <=', $endOfMonth)
+                ->where('purchase_date >=', $startOfMonth)
+                ->where('purchase_date <=', $endOfMonth)
                 ->countAllResults();
             
             return [
